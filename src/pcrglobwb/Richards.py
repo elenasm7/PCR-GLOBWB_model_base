@@ -130,25 +130,36 @@ def initialiseRichards(self):
     #SOIL CONDITIONS:
     global p, thetaS, thetaR, theta_soil
     
-    def GuelphLoamDrying():
-      '''
-      Van Genuchten parameters. Have to be replaced by values from the model in a later version.
-      '''
-      pars={}
-      #pars['thetaR']=0.218
-      #pars['thetaS']=0.520
-      pars['alpha']=1.15
-      pars['n']=2.03
-      pars['m']=1-1/pars['n']
-      #pars['Ks']=0.316
-      pars['neta']=0.5
-      pars['Ss']=0.000001
-      return pars
+    # def GuelphLoamDrying(self):
+    #   '''
+    #   Van Genuchten parameters. Have to be replaced by values from the model in a later version.
+    #   '''
+    #   pars={}
+    #   #move these to the ini file
+    #   #pars['thetaR']=0.218
+    #   #pars['thetaS']=0.520
+    #   pars['alpha']= self.vanGenuchtenAlpha
+    #   pars['n']=self.vanGenuchtenN
+    #   pars['m']=1-1/pars['n']
+    #   #pars['Ks']=0.316
+    #   pars['neta']=self.vanGenuchtenNeta
+    #   pars['Ss']=self.vanGenuchtenSsat
+    #   return pars
     
     #Give every cell the appropriate soil characteristics.
     pLow=np.array([]) #Characteristics of lower layer.
     for i in range(self.nCells):
-        a=np.array([GuelphLoamDrying()])
+        pars={}
+        #move these to the ini file
+        #pars['thetaR']=0.218
+        #pars['thetaS']=0.520
+        pars['alpha']= self.vanGenuchtenAlpha
+        pars['n']=self.vanGenuchtenN
+        pars['m']=1-1/pars['n']
+        #pars['Ks']=0.316
+        pars['neta']=self.vanGenuchtenNeta
+        pars['Ss']=self.vanGenuchtenSsat
+        a=np.array([pars])
         a[0]['Ks']=kSatLow_numpy[i]
         a[0]['thetaS']=satVolMoistContLow_numpy[i]
         a[0]['thetaR']=resVolMoistContLow_numpy[i]
