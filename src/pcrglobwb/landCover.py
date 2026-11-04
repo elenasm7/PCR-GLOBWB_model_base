@@ -46,6 +46,18 @@ class LandCover(object):
             self.numberOfCoresRichards = int(iniItems.landSurfaceOptions["numberOfCoresRichards"])
             self.timestepRichards = int(iniItems.landSurfaceOptions["timestepRichards"])
 
+            for var in ["vanGenuchtenAlpha", "vanGenuchtenN",
+                        "vanGenuchtenNeta", "vanGenuchtenSsat"]:
+                ini_option = iniItems.landSurfaceOptions[var]
+                if ini_option.endswith(vos.netcdf_suffixes): #checking type
+                    nc_file = vos.getFullPath(ini_option, self.inputDir)
+                    vars(self)[var] = vos.netcdf2PCRobjCloneWithoutTime(nc_file, var)
+                else:
+                    vars(self)[var] = vos.readPCRmapClone(
+                        ini_option, self.tmpDir, self.inputDir
+                    )
+                vars(self)[var] = pcr.ifthen(self.landmask, pcr.spatial(pcr.scalar(vars(self)[var])))
+
         self.parameters = soil_and_topo_parameters
 
         # configuration of this land cover type

@@ -21,34 +21,28 @@ logger = logging.getLogger(__name__)
 def initialiseRichards(self):
     msg='Begin initialisation Richards model!'
     logger.info(msg)
-    
-    #Convert relevant variables to numpy.
-    global storCapUpp
-    kSatUpp_numpy=pcr.pcr2numpy(self.parameters.kSatUpp, np.nan)
-    kSatLow_numpy=pcr.pcr2numpy(self.parameters.kSatLow, np.nan)
-    satVolMoistContUpp_numpy=pcr.pcr2numpy(self.parameters.satVolMoistContUpp, np.nan)
-    satVolMoistContLow_numpy=pcr.pcr2numpy(self.parameters.satVolMoistContLow, np.nan)
-    resVolMoistContUpp_numpy=pcr.pcr2numpy(self.parameters.resVolMoistContUpp, np.nan)
-    resVolMoistContLow_numpy=pcr.pcr2numpy(self.parameters.resVolMoistContLow, np.nan)
-    thickUpp=pcr.pcr2numpy(self.parameters.thickUpp, np.nan)
-    thickLow=pcr.pcr2numpy(self.parameters.thickLow, np.nan)
-    storCapUpp=pcr.pcr2numpy(self.parameters.storCapUpp, np.nan)
-    storUpp_numpy=pcr.pcr2numpy(self.storUpp, np.nan)
-    storLow_numpy=pcr.pcr2numpy(self.storLow, np.nan)
 
     #Dimensions of the original basin
-    self.basin_shape=np.shape(kSatUpp_numpy)
+    self.basin_shape=np.shape(pcr.pcr2numpy(self.parameters.kSatUpp, np.nan))
     
-    #Flatten Input Data:
-    kSatUpp_numpy=kSatUpp_numpy.flatten()
-    kSatLow_numpy=kSatLow_numpy.flatten()
-    satVolMoistContUpp_numpy=satVolMoistContUpp_numpy.flatten()
-    satVolMoistContLow_numpy=satVolMoistContLow_numpy.flatten()
-    resVolMoistContUpp_numpy=resVolMoistContUpp_numpy.flatten()
-    resVolMoistContLow_numpy=resVolMoistContLow_numpy.flatten()
-    storCapUpp=storCapUpp.flatten()
-    storUpp_numpy=storUpp_numpy.flatten()
-    storLow_numpy=storLow_numpy.flatten()
+    #Convert relevant variables to numpy and Flatten Input Data:
+    global storCapUpp
+    kSatUpp_numpy=pcr.pcr2numpy(self.parameters.kSatUpp, np.nan).flatten()
+    kSatLow_numpy=pcr.pcr2numpy(self.parameters.kSatLow, np.nan).flatten()
+    satVolMoistContUpp_numpy=pcr.pcr2numpy(self.parameters.satVolMoistContUpp, np.nan).flatten()
+    satVolMoistContLow_numpy=pcr.pcr2numpy(self.parameters.satVolMoistContLow, np.nan).flatten()
+    resVolMoistContUpp_numpy=pcr.pcr2numpy(self.parameters.resVolMoistContUpp, np.nan).flatten()
+    resVolMoistContLow_numpy=pcr.pcr2numpy(self.parameters.resVolMoistContLow, np.nan).flatten()
+    thickUpp=pcr.pcr2numpy(self.parameters.thickUpp, np.nan).flatten()
+    thickLow=pcr.pcr2numpy(self.parameters.thickLow, np.nan).flatten()
+    storCapUpp=pcr.pcr2numpy(self.parameters.storCapUpp, np.nan).flatten()
+    storUpp_numpy=pcr.pcr2numpy(self.storUpp, np.nan).flatten()
+    storLow_numpy=pcr.pcr2numpy(self.storLow, np.nan).flatten()
+    vgAlpha_numpy = pcr.pcr2numpy(self.vanGenuchtenAlpha, np.nan).flatten()
+    vgN_numpy = pcr.pcr2numpy(self.vanGenuchtenN, np.nan).flatten()
+    vgNeta_numpy = pcr.pcr2numpy(self.vanGenuchtenNeta, np.nan).flatten()
+    vgSs_numpy = pcr.pcr2numpy(self.vanGenuchtenSsat, np.nan).flatten()
+    vgM_numpy = 1 - 1 / vgN_numpy
     
     #Number of cells
     self.nCells=len(kSatUpp_numpy)
@@ -129,81 +123,53 @@ def initialiseRichards(self):
     
     #SOIL CONDITIONS:
     global p, thetaS, thetaR, theta_soil
-    
-    # def GuelphLoamDrying(self):
-    #   '''
-    #   Van Genuchten parameters. Have to be replaced by values from the model in a later version.
-    #   '''
-    #   pars={}
-    #   #move these to the ini file
-    #   #pars['thetaR']=0.218
-    #   #pars['thetaS']=0.520
-    #   pars['alpha']= self.vanGenuchtenAlpha
-    #   pars['n']=self.vanGenuchtenN
-    #   pars['m']=1-1/pars['n']
-    #   #pars['Ks']=0.316
-    #   pars['neta']=self.vanGenuchtenNeta
-    #   pars['Ss']=self.vanGenuchtenSsat
-    #   return pars
-    
-    #Give every cell the appropriate soil characteristics.
-    pLow=np.array([]) #Characteristics of lower layer.
-    for i in range(self.nCells):
-        pars={}
-        #move these to the ini file
-        #pars['thetaR']=0.218
-        #pars['thetaS']=0.520
-        pars['alpha']= self.vanGenuchtenAlpha
-        pars['n']=self.vanGenuchtenN
-        pars['m']=1-1/pars['n']
-        #pars['Ks']=0.316
-        pars['neta']=self.vanGenuchtenNeta
-        pars['Ss']=self.vanGenuchtenSsat
-        a=np.array([pars])
-        a[0]['Ks']=kSatLow_numpy[i]
-        a[0]['thetaS']=satVolMoistContLow_numpy[i]
-        a[0]['thetaR']=resVolMoistContLow_numpy[i]
-        pLow=np.hstack((pLow,a))
-    
-    pUpp=np.array([]) #Characteristics of upper layer.
-    for i in range(self.nCells):
-        b=np.array([GuelphLoamDrying()])
-        b[0]['Ks']=kSatUpp_numpy[i]
-        b[0]['thetaS']=satVolMoistContUpp_numpy[i]
-        b[0]['thetaR']=resVolMoistContUpp_numpy[i]
-        pUpp=np.hstack((pUpp,b))
-    p=np.vstack(([pLow,]*self.layerFactorRichards, [pUpp,]*(len(dz)-self.layerFactorRichards))) #Dictionary with soil characteristics.
 
+    def per_cell_dicts(params, n_cells):
+        '''
+        This function takes in the needed soil parameters, and then converits it 
+        to the needed array of dictonaries for each cell.
+        -------------
+        Input:
+        params - the dictionary of arrays
+        n_cells - the number of cells of the flattened arrays
+        '''
+        return [
+            {key: val[i] for key, val in params.items()}
+            for i in range(n_cells)
+        ]
+
+    #initalizing upper and lower layer characteristics dict
+    pLow = {'alpha':vgAlpha_numpy,
+            'n':vgN_numpy,
+            'm':vgM_numpy,
+            'neta':vgNeta_numpy,
+            'Ss':vgSs_numpy,
+            'Ks':kSatLow_numpy,
+            'thetaS':satVolMoistContLow_numpy,
+            'thetaR':resVolMoistContLow_numpy}
+    pUpp = {'alpha':vgAlpha_numpy,
+            'n':vgN_numpy,
+            'm':vgM_numpy,
+            'neta':vgNeta_numpy,
+            'Ss':vgSs_numpy,
+            'Ks':kSatUpp_numpy,
+            'thetaS':satVolMoistContUpp_numpy,
+            'thetaR':resVolMoistContUpp_numpy}
+
+    #Give every cell the appropriate soil characteristics.
+    pLow=per_cell_dicts(pLow, self.nCells) #Characteristics of lower layer.
+    pUpp=per_cell_dicts(pUpp, self.nCells) #Characteristics of upper layer.
+    p=np.vstack(([pLow,]*self.layerFactorRichards, [pUpp,]*(len(dz)-self.layerFactorRichards))) #Dictionary with soil characteristics.
         
     thetaS=np.vstack(([satVolMoistContLow_numpy,]*self.layerFactorRichards, [satVolMoistContUpp_numpy,]*(len(dz)-self.layerFactorRichards))) #[-]; Saturated moisture content of every layer and cell.
     theta_soil=1.-thetaS #[-]; Soil fraction
     
     thetaR=np.vstack(([resVolMoistContLow_numpy,]*self.layerFactorRichards, [resVolMoistContUpp_numpy,]*(len(dz)-self.layerFactorRichards))) #[-]; Residual moisture content of every layer and cell.
-    
         
     #VEGETATION TYPES: 
-    global veg, alpha #, Kcrop, ra_factor, evap_fraction, rootfraction
-    def ReferenceGrass():
-      pars={}
-      pars['alpha']=0.25 #[-] Source:Wikipedia
-      
-      #Other characteristics could be used in future versions.
-      #pars['rootdepth']=.3 #[m] 
-      #pars['cc']=1 #[-] Crop coefficient: now only for midseason. Change this?
-      #pars['ra_factor']=208 #From fao.org
-      #pars['evap_fraction']=1 #Evaporation fraction: how much of the water is extracted from the soil?
-      
-      return pars
-    
-    veg=ReferenceGrass() #Set vegetation
-    veg=np.repeat(veg, self.nCells)
-    
-    alpha=np.array([v['alpha'] for v in veg]) #[-]; Albedo
-    
-    #Other characteristics could be used in future versions.
-    #Kcrop=np.array([v['cc'] for v in veg]) #Crop coefficients, based on Corbari et al., 2017 and FAO.
-    #ra_factor=np.array([v['ra_factor'] for v in veg]) #Ra_factor, loosely based on FAO and Introduction to Physical Hydrology, Martin Hendriks.
-    #evap_fraction=np.array([v['evap_fraction'] for v in veg]) #Evaporation fraction: how much of the evaporation is evaporated from the soil?
+    global alpha #, veg, Kcrop, ra_factor, evap_fraction, rootfraction
+
+    alpha = np.full(self.nCells, 0.25)  # [-]; Albedo (reference grass)
     
     #CONSTANTS
     global rho_a, cp, rho_s, cs, l_sat, l_dry, sigma, cw, dT, labda, rho_w
@@ -1082,104 +1048,3 @@ def radiation_deriv2(Ts, dT, T_air, T_soil, RH, cloudfraction, Sin, ra, rho_a, c
     fdT=radiation_f2(Ts+dT,dT, T_air, T_soil, RH, cloudfraction, Sin, ra, rho_a, cp, dt, dz, theta, thetaS, l_sat, l_dry, LE)
 
     return (fdT-f)/(2*dT)
-
-
-'''
-FOR FUTURE USE: A SIMPLE SNOWCOVER MODEL: A FIRST START. IMPLEMENTED IN FullModel_Raam.py
-''' 
-# =============================================================================
-# #Snow Cover
-#     if Snow_Cover.any():
-#         snowvariables=nb.snow_cover(Snow_Cover, snowdepth[count,:], T_soil, qTop1, veg, snowcount[count,:], alpha, dt_short)
-#         for i in range(nCells):
-#             snowdepth[count+1,i]=snowvariables[i][0]
-#             snowcount[count+1,i]=snowvariables[i][1]
-#             alpha[i]=snowvariables[i][2]
-#             qTop2[i]=snowvariables[i][3]
-#         alpha_list[count+1, :]=alpha
-#         qTopmelt_list[count+1, :]=qTop2
-#         qTop+=qTop2
-#     else:
-#         qTop+=qTop1  
-# =============================================================================
-
-# =============================================================================
-# def snow_cover(cover, snowdepth, Tair, qTop, veg, snowcount, alpha, dt):
-#     #snow count in timesteps
-#     if cover==True:
-#         alpha_fresh=0.9
-#         alpha_old=veg['alpha']
-#         lifetime=2*24/dt#dagen
-#         if Tair<272 and qTop<0:
-#                 alpha=alpha_fresh
-#                 snowdepth1=-qTop+snowdepth
-#                 qTop=0
-#                 snowcount=0
-#                 
-#         elif Tair<277:
-#             if snowdepth<0.0005:
-#                 snowdepth1=0
-#                 qTop-=snowdepth
-#                 snowcount=0
-#                 alpha=veg['alpha']
-#             else:
-#                 snowdepth1=snowdepth*np.exp(-snowcount/lifetime)
-#                 qTop-=snowdepth-snowdepth1
-#                 alpha=alpha_old+(alpha_fresh-alpha_old)*np.exp(-snowcount/lifetime)
-#                 snowcount+=1
-#         elif snowdepth:
-#             snowdepth1=0
-#             qTop-=snowdepth
-#             snowcount=0
-#             alpha=veg['alpha']
-#         else:
-#             snowdepth1=0
-#             alpha=veg['alpha']
-#     else:
-#         snowdepth1=0
-#         alpha=veg['alpha']
-#     return snowdepth1, snowcount, alpha, qTop
-# 
-# snow_cover=np.vectorize(snow_cover, otypes=[np.ndarray], cache=False)
-# 
-# 
-# def snow_temperature(snowdepth, Ts):
-#     #Ts computation based on Rankinen et al., 2004 (Adaptation of the Integrated..)
-#     CF=-0.025*100 #[m^-1] Rankinen et al., 2004
-#     Tnew=(Ts-273.15)*np.exp(CF*snowdepth)+273.15
-#     return Tnew
-# 
-# snow_temperature=np.vectorize(snow_temperature, otypes=[float], cache=False)
-# =============================================================================
-
-'''
-FOR FUTURE USE: FIRST START WITH NEW HEAT FUNCTION.
-'''
-# =============================================================================
-# def heatFun4(T, t, q, z, Cw, Cs, thetaW, thetaS, l_sat, l_dry, n, dt, Ts):
-#     T = T.reshape(n)
-#     T=np.vstack((T, Ts))
-#     l=ThermalConduct(thetaW[1:,:], thetaS[1:,:], l_sat[1:,:], l_dry[1:,:], T[1:-1,:])
-#     l*=dt*3600
-#     heat_cap=heatcapacity1(thetaW[1:,:], thetaS[1:,:], T[1:,:])
-# 
-#     zMid = np.hstack(z[:-1, :] + (z[1::,:]-z[:-1,:])/2).reshape(n) #Compute midpoint of each cell
-#     dz = np.abs(np.hstack([zMid[0,:]-z[0,:], (zMid[1::,:]-zMid[:-1,:]).flatten(), z[-1,:]-zMid[-1,:]])).reshape((n[0]+1,n[1])) #Compute distance between midpoint (location of fluxes)
-#     
-#     
-#     Ew = (T[:-1,:])*Cw*thetaW
-#     Es = (T[:-1,:])*Cs*thetaS
-#     Es=np.vstack((Es, Ts*Cs*thetaS[-1,:]))
-#     Ew=np.vstack((Ew, Ts*Cw*thetaW[-1,:]))
-#     E = Ew + Es
-#     i=np.arange(1,n[0])
-#     
-#     deltaT = T[i+1,:]-2*T[i,:]+T[i-1,:]
-#     deltaE = 0.5*(Ew[i-1,:]-Ew[i,:])/dz[i-1,:] + 0.5*(Ew[i,:]-Ew[i+1,:])/dz[i,:]
-#     
-#     conduc = deltaT/(dz[i-1,:]*dz[i,:]) *l/heat_cap #Conduction
-#     convec = deltaE * -q[i,:]/heat_cap #Convection
-#     dTdt = np.vstack([conduc-convec]).flatten()
-#     dTdt = np.hstack([dTdt[:n[1]], dTdt]) #Add this give the lower layer the same derivative as the layer above it!
-#     return dTdt
-# =============================================================================
