@@ -11,7 +11,7 @@ DATA_CATALOGUE_DIR=/scratch/depfg/7006713/temp/quick_commit/RAWS/RAWS_data_catal
 DATA_DIR="${REPO_ROOT}/../data"
 
 START_DATE=2022-01-01
-END_DATE=2022-02-28
+END_DATE=2022-12-31
 
 INPUT_DIR="$DATA_DIR/CATALOGUE/TEST_CASES/rhine"
 CLONE_MAP="clone_maps/rhine_30arcminutes"
