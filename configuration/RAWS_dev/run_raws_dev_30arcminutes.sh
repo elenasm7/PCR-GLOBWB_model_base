@@ -19,18 +19,18 @@ CLONE_MAP="clone_maps/rhine_30arcminutes"
 # ---------------------------------------------------------------------------
 # get data
 # ---------------------------------------------------------------------------
-mkdir -p "$DATA_DIR/CATALOGUE"
+# mkdir -p "$DATA_DIR/CATALOGUE"
 
-pixi run --manifest-path "$REPO_ROOT/pixi.toml" \
-    rsync -avh --delete --partial --info=progress2 \
-    "eejit:${DATA_CATALOGUE_DIR%/}" "$DATA_DIR/CATALOGUE"
+# pixi run --manifest-path "$REPO_ROOT/pixi.toml" \
+#     rsync -avh --delete --partial --info=progress2 \
+#     "eejit:${DATA_CATALOGUE_DIR%/}" "$DATA_DIR/CATALOGUE"
 
 # ---------------------------------------------------------------------------
 # PCR-GLOBWB on its own (no QUAlloc inputs exist at 30 arcminutes)
 # ---------------------------------------------------------------------------
 pixi run --manifest-path "$REPO_ROOT/pixi.toml" pcrglobwb-run-with-arguments \
     "$REPO_ROOT/configuration/run_with_args/pcrglobwb/pcrglobwb_30arcminutes.ini" \
-    -mod "$DATA_DIR/output/30arcminutes/pcrglobwb_richards_test" \
+    -mod "$DATA_DIR/output/30arcminutes/pcrglobwb_richards_warmedup" \
     -mid "$INPUT_DIR" \
     -clonemap "$CLONE_MAP" \
     -sd "$START_DATE" \
