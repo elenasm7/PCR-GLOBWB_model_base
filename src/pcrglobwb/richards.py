@@ -10,13 +10,14 @@ Seperate Code file with the Richard's model, unsaturated zone temperature and th
 
 import numpy as np
 import pcraster as pcr
+from dataclasses import dataclass, fields
 from scipy.integrate import odeint
 from scipy import optimize
+from typing import Tuple
 import multiprocessing as mp
 
 import logging
 logger = logging.getLogger(__name__)
-
 
 def initialiseRichards(self):
     msg='Begin initialisation Richards model!'
@@ -38,10 +39,11 @@ def initialiseRichards(self):
     storCapUpp=pcr.pcr2numpy(self.parameters.storCapUpp, np.nan).flatten()
     storUpp_numpy=pcr.pcr2numpy(self.storUpp, np.nan).flatten()
     storLow_numpy=pcr.pcr2numpy(self.storLow, np.nan).flatten()
+    #van Genuchten variables
     vgAlpha_numpy = pcr.pcr2numpy(self.vanGenuchtenAlpha, np.nan).flatten()
     vgN_numpy = pcr.pcr2numpy(self.vanGenuchtenN, np.nan).flatten()
-    vgNeta_numpy = pcr.pcr2numpy(self.vanGenuchtenNeta, np.nan).flatten()
-    vgSs_numpy = pcr.pcr2numpy(self.vanGenuchtenSsat, np.nan).flatten()
+    vgNeta_numpy = pcr.pcr2numpy(self.vanGenuchtenNeta, np.nan).flatten() #pore-connectivity (tortuosity) exponent
+    vgSs_numpy = pcr.pcr2numpy(self.vanGenuchtenSsat, np.nan).flatten() #van Genuchten specific storage [1/m]
     vgM_numpy = 1 - 1 / vgN_numpy
     
     #Number of cells
@@ -69,20 +71,17 @@ def initialiseRichards(self):
         z=np.zeros(self.nCells)
         for i in range(len(dz[:,0])):
             z=np.vstack((z,dz[:i+1,:].sum(axis=0)))
-        
-        msg='Using layerFactorRichards'
-        logger.info(msg)
-        msg='number of layers: {}'.format(len(dz[:,0]))
-        logger.info(msg)
     
     else:
-        BoundUpp=np.argmax((self.layerBoundariesRichards>float(np.nanmin(dzUpp_numpy))) & (self.layerBoundariesRichards<float(np.nanmax(dzUpp_numpy)))) #Index were boundary of the upper layer is.
-        BoundUpp_all=(self.layerBoundariesRichards>thickUpp.min()) & (self.layerBoundariesRichards<thickUpp.max()) 
+        validUpp = dzUpp_numpy[dzUpp_numpy > 0] # removing where the thickness is zero (which would remove all layers)
+        BoundUpp=np.argmax((self.layerBoundariesRichards>=float(np.nanmin(validUpp))) & (self.layerBoundariesRichards<=float(np.nanmax(validUpp)))) #Index where boundary of the upper layer is.
+        BoundUpp_all=(self.layerBoundariesRichards>=np.nanmin(validUpp)) & (self.layerBoundariesRichards<=np.nanmax(validUpp)) 
         BoundUpp_all[BoundUpp]=0 #Other boundaries in range of upper soil thickness are deleted.
         self.layerBoundariesRichards=self.layerBoundariesRichards[BoundUpp_all==False]
-        
-        BoundLow=np.argmax((self.layerBoundariesRichards>z_Tot.min()) & (self.layerBoundariesRichards<z_Tot.max())) #Index were boundary of the lower layer is
-        BoundLow_all=(self.layerBoundariesRichards>z_Tot.min()) & (self.layerBoundariesRichards<z_Tot.max())
+
+        validZ_Tot = z_Tot[z_Tot > 0] #same as the upper layer
+        BoundLow=np.argmax((self.layerBoundariesRichards>=np.nanmin(validZ_Tot)) & (self.layerBoundariesRichards<=np.nanmax(validZ_Tot))) #Index were boundary of the lower layer is
+        BoundLow_all=(self.layerBoundariesRichards>=np.nanmin(validZ_Tot)) & (self.layerBoundariesRichards<=np.nanmax(validZ_Tot))
         BoundLow_all[BoundLow]=0 #Other boundaries in range of lower soil thickness are deleted.
         self.layerBoundariesRichards=self.layerBoundariesRichards[BoundLow_all==False]
         
@@ -101,6 +100,7 @@ def initialiseRichards(self):
                 i=0
             else:
                 i=1
+            logger.info(f"{self.layerfractions[i, j, :].shape}, {dz[j, :].shape}, {dz_pcr[i, :].shape}")
             self.layerfractions[i, j,:]=dz[j,:]/dz_pcr[i,:]
         self.layerFactorRichards=BoundLow-BoundUpp #Number of layers in which the lowest PCR-GlobWB layer is divided.
         
@@ -124,20 +124,6 @@ def initialiseRichards(self):
     #SOIL CONDITIONS:
     global p, thetaS, thetaR, theta_soil
 
-    def per_cell_dicts(params, n_cells):
-        '''
-        This function takes in the needed soil parameters, and then converits it 
-        to the needed array of dictonaries for each cell.
-        -------------
-        Input:
-        params - the dictionary of arrays
-        n_cells - the number of cells of the flattened arrays
-        '''
-        return [
-            {key: val[i] for key, val in params.items()}
-            for i in range(n_cells)
-        ]
-
     #initalizing upper and lower layer characteristics dict
     pLow = {'alpha':vgAlpha_numpy,
             'n':vgN_numpy,
@@ -155,17 +141,15 @@ def initialiseRichards(self):
             'Ks':kSatUpp_numpy,
             'thetaS':satVolMoistContUpp_numpy,
             'thetaR':resVolMoistContUpp_numpy}
-
-    #Give every cell the appropriate soil characteristics.
-    pLow=per_cell_dicts(pLow, self.nCells) #Characteristics of lower layer.
-    pUpp=per_cell_dicts(pUpp, self.nCells) #Characteristics of upper layer.
-    p=np.vstack(([pLow,]*self.layerFactorRichards, [pUpp,]*(len(dz)-self.layerFactorRichards))) #Dictionary with soil characteristics.
+    
+    # using pLow.keys since they both have the same keys
+    p={key: np.vstack(([pLow[key],]*self.layerFactorRichards, [pUpp[key],]*(len(dz)-self.layerFactorRichards))) for key in pLow.keys()} #Dictionary with soil characteristics.
         
     thetaS=np.vstack(([satVolMoistContLow_numpy,]*self.layerFactorRichards, [satVolMoistContUpp_numpy,]*(len(dz)-self.layerFactorRichards))) #[-]; Saturated moisture content of every layer and cell.
     theta_soil=1.-thetaS #[-]; Soil fraction
     
     thetaR=np.vstack(([resVolMoistContLow_numpy,]*self.layerFactorRichards, [resVolMoistContUpp_numpy,]*(len(dz)-self.layerFactorRichards))) #[-]; Residual moisture content of every layer and cell.
-        
+    
     #VEGETATION TYPES: 
     global alpha #, veg, Kcrop, ra_factor, evap_fraction, rootfraction
 
@@ -195,20 +179,17 @@ def initialiseRichards(self):
     #Initial soil temperature
     self.soiltemperature=280.*np.ones((n[0], self.nCells, 1)) #[K]; Array with soil temperature
     
-    
     #IV RICHARDS
     global qBot, psiTop, psiBot
     qBot=np.array([None,]*self.nCells) #[m/day]; Fixed bottom flux (None for free drainage)
     psiTop=np.array([None,]*self.nCells) #[m]; Fixed matrix potential at the top. If there is water on the top; eg. 0.3.
     psiBot=np.array([None,]*self.nCells) #[m]; Fixed matrix potential at the bottom.
     
-    
     storTot=np.vstack((storLow_numpy, storUpp_numpy)) #Initial storage in the subsurface
     self.storTotRich=np.array([np.dot(self.layerfractions[:,:,i].T, storTot[:,i]) for i in range(self.nCells)]).T #Coversion to multiple layers.
     
-    
     #IV ENERGY BALANCE
-    global dt_short, t_short, timeunit_short, SW_fractions, Tair_list
+    global dt_short, t_short, timeunit_short, SW_fractions, 
     dt_short=3 #[h]; time steps of energy balance
     t_short=np.linspace(0, dt_short/24, 2) #[day] Array for evaluation of energy balance
     timeunit_short=dt_short*3600 #[s] 
@@ -218,9 +199,24 @@ def initialiseRichards(self):
     msg='Initialisation Richards model finished!'
     logger.info(msg)
     return self
-    
 
-def runRichards(self, meteo, groundwater, currTimeStep):
+def slice_soil_chars(soil_dict: dict,
+                     slc) -> dict:
+    '''
+    This function takes the dictonary of soil characteristics
+    and the slice indeces to return a new dict with the correct
+    slices of the data we have.
+    Input:
+    dict - 
+    slc -
+    --------------
+    Output:
+    sliced_dict - 
+    '''
+    sliced_dict = {key: soil_dict[key][slc] for key in soil_dict.keys()}
+    return sliced_dict
+
+def runRichards(self, meteo, groundwater):
     
     #CONVERSION TO NUMPY
     msg='Starting run with Richards model'
@@ -254,7 +250,6 @@ def runRichards(self, meteo, groundwater, currTimeStep):
     storLow_numpy=storLow_numpy.flatten()
     storGroundwater=storGroundwater.flatten()
     
-    
     cloudCover=cloudCover.flatten()
     vaporPressure=vaporPressure.flatten()
     S0=rsw.flatten()
@@ -279,13 +274,11 @@ def runRichards(self, meteo, groundwater, currTimeStep):
     n1=n.copy()
     n1[1]=n1[1]-np.sum(nanindexUpp)
     
-    
     #Remove NaN values:
     Tair=Tair[nanindexUpp==False]
     vaporPressure=vaporPressure[nanindexUpp==False]
     S0=S0[nanindexUpp==False]
     cloudCover=cloudCover[nanindexUpp==False]
-
     
     #COMPUTE MODEL INPUT:
     
@@ -296,7 +289,6 @@ def runRichards(self, meteo, groundwater, currTimeStep):
     RH[RH>1.]=0.99 #Since different data to compute the relative humidity, sometimes it reaches unrealistic values.
         
     S0=S0*(1-alpha[nanindexUpp==False])*24*3600 #[J/m^2]; Incoming short wave solar radiation in a day.
-    
     
     #Richards Equation Input
     storTot_old=np.array([np.dot(self.layerfractions[:,:,i]>0, self.storTotRich[:,i]) for i in range(self.nCells)]).T
@@ -357,8 +349,7 @@ def runRichards(self, meteo, groundwater, currTimeStep):
     S0_3H=S0*SW_fractions #3 hourly incoming shortwave
     Tair_3H=Tair+Tair_list.T #3 hourly air temperature
     ETpm_3H=ETpm*SW_fractions #3 hourly latent heat
-    
-    
+
     theta0=self.storTotRich[:,nanindexUpp==False]/dz[:,nanindexUpp==False] #[-]; Soil moisture content.
     theta0=theta0+thetaR[:, nanindexUpp==False]
     
@@ -373,7 +364,6 @@ def runRichards(self, meteo, groundwater, currTimeStep):
     self.storTotRich=(theta0-thetaR)*dz
     excess[oversaturated]+=watercontent[oversaturated]-self.storTotRich[oversaturated]
     theta0=theta0[:,nanindexUpp==False]
-    
     
     qTop=-infiltration_numpy #[m/day] Infiltration flux.
     
@@ -391,10 +381,10 @@ def runRichards(self, meteo, groundwater, currTimeStep):
     '''
     SURFACE ENERGY BALANCE
     '''
-    
-    psi0=inv_thetaFun(theta0, p[:,nanindexUpp==False]) #[m]; Compute matric potential
+    p_se_1 = slice_soil_chars(p,np.s_[:, ~nanindexUpp])
+    psi0=inv_thetaFun(theta0, p_se_1) #[m]; Compute matric potential
     psi0=psi0.flatten() #Fluxmodel needs flattened input.
-    q =fluxModel2(psi0,n1,p[:,nanindexUpp==False],qTop[nanindexUpp==False],qBot, psiTop[nanindexUpp==False],psiBot[nanindexUpp==False], z[:,nanindexUpp==False], T0); #Compute fluxes before model run.
+    q =fluxModel2(psi0,n1,p_se_1,qTop[nanindexUpp==False],qBot, psiTop[nanindexUpp==False],psiBot[nanindexUpp==False], z[:,nanindexUpp==False], T0); #Compute fluxes before model run.
     qOutUpp=q[self.layerFactorRichards,:] #[m/day]; Outflow upper layer at specific time steps (check for percUpp)
     qOutLow=q[0,:] #[m/day]; Outflow lower layer at specific time steps (check for percLow)
     psi0=psi0.reshape(n1)
@@ -419,13 +409,11 @@ def runRichards(self, meteo, groundwater, currTimeStep):
             msg='Run model at t={}h'.format(int((i+1)*dt_short))
             logger.info(msg)
             
-            
             #Subtract Evaporation.
             #theta_top_new=(self.storTotRich[:, nanindexUpp==False]-plantevap*SW_fractions[i_last:i+1].sum())/dz[:,nanindexUpp==False]
             #%% WEIRD ERROR
             
             theta_top_new=self.storTotRich[:, nanindexUpp==False]-plantevap*SW_fractions[i_last:i+1].sum()
-            
             
             #Check if storage is not negative due to evaporation and translate this to other layers.
             no_stor=theta_top_new<0
@@ -457,11 +445,10 @@ def runRichards(self, meteo, groundwater, currTimeStep):
             theta_top_new=theta_top_new/dz[:,nanindexUpp==False]
             theta_top_new=theta_top_new+thetaR[:, nanindexUpp==False] #[-]; New soil moisture content
             
-            psi0=inv_thetaFun(theta_top_new, p[:,nanindexUpp==False]) #[m]; compute matrix potential
-            
+            psi0=inv_thetaFun(theta_top_new, p_se_1) #[m]; compute matrix potential
             
             #Check flux beforehand
-            q0 =fluxModel2(psi0,n1,p[:,nanindexUpp==False],qTop[nanindexUpp==False],qBot,psiTop[nanindexUpp==False],psiBot[nanindexUpp==False], z[:,nanindexUpp==False], T0); #[m/day]; Compute the new fluxes.
+            q0 =fluxModel2(psi0,n1,p_se_1,qTop[nanindexUpp==False],qBot,psiTop[nanindexUpp==False],psiBot[nanindexUpp==False], z[:,nanindexUpp==False], T0); #[m/day]; Compute the new fluxes.
             #Make a list of the percolation (to check the waterbalance)
             qOutUpp=np.vstack((qOutUpp, q0[self.layerFactorRichards,:]))
             qOutLow=np.vstack((qOutLow, q0[0,:]))
@@ -470,7 +457,7 @@ def runRichards(self, meteo, groundwater, currTimeStep):
             #Multicorerprocessing!
             #Send everything to self.
                 #global psi0_mp, t_mp, p_mp, qTop_mp,qBot_mp, psiTop_mp, psiBot_mp,z_mp,T0_mp, n2 #Global variables to use for multiprocessing.
-                p_m = p[:, nanindexUpp==False]
+                p_m = p_se_1
                 z_m = z[:, nanindexUpp==False]
                 qTop_m = qTop[nanindexUpp==False]
                 qBot_m = qBot[nanindexUpp==False]
@@ -478,30 +465,31 @@ def runRichards(self, meteo, groundwater, currTimeStep):
                 psiBot_m = psiBot[nanindexUpp==False]
 
                 cell_args = [
-                    (psi0[:, i], t, p_m[:, [i]], qTop_m[i], qBot_m[i], psiTop_m[i], psiBot_m[i], z_m[:, [i]], T0[:, [i]], (n1[0], 1))
+                    (psi0[:, i], t, slice_soil_chars(p_m,np.s_[:, [i]]), qTop_m[i], qBot_m[i], psiTop_m[i], psiBot_m[i], z_m[:, [i]], T0[:, [i]], (n1[0], 1))
                     for i in range(n1[1])
                 ]
 
-                with mp.Pool(self.numberOfCoresRichards) as pool:
-                    psi1 = pool.map(solve, cell_args)
+                # psi1 = list(map(solve, cell_args))
+                # with mp.Pool(self.numberOfCoresRichards) as pool:
+                psi1 = list(map(solve, cell_args))
+                    #psi1 = pool.map(solve, cell_args)
 
                 psi1=np.asarray(psi1)
                 psi=psi1[:,1,:].T #Give the output the correct shape.
            
             else:
                 #In case only one core is provided, run the model normally.
-                psi0=psi0.flatten()
-                psi1=odeint(RichardsModel_dz2,psi0,t,args=(n1, p[:,nanindexUpp==False], qTop[nanindexUpp==False],qBot,psiTop[nanindexUpp==False],psiBot[nanindexUpp==False],z[:,nanindexUpp==False], T0), mxstep=1000);
-                psi=psi1[-1,:].reshape(n1)
+                psi0=psi0.flatten(order='F')
+                psi1=odeint(RichardsModel_dz2,psi0,t,args=(n1, p_se_1, qTop[nanindexUpp==False],qBot,psiTop[nanindexUpp==False],psiBot[nanindexUpp==False],z[:,nanindexUpp==False], T0),ml=1,mu=1, mxstep=10000); #,ml=1,mu=1
+                psi=psi1[-1,:].reshape(n1,order='F')
                 
-            theta=thetaFun(psi, p[:,nanindexUpp==False]) #[-]; Compute new soil moisture content.
+            theta=thetaFun(psi, p_se_1) #[-]; Compute new soil moisture content.
             
             #Compute the new fluxes
-            q =fluxModel2(psi,n1,p[:,nanindexUpp==False],qTop[nanindexUpp==False],qBot,psiTop[nanindexUpp==False],psiBot[nanindexUpp==False], z[:,nanindexUpp==False], T0); #[m/day]; Compute the new fluxes.
+            q =fluxModel2(psi,n1,p_se_1,qTop[nanindexUpp==False],qBot,psiTop[nanindexUpp==False],psiBot[nanindexUpp==False], z[:,nanindexUpp==False], T0); #[m/day]; Compute the new fluxes.
             #Make a list of the percolation (to check the waterbalance)
             qOutUpp=np.vstack((qOutUpp, q[self.layerFactorRichards,:]))
             qOutLow=np.vstack((qOutLow, q[0,:]))
-            
             
             '''
             HEAT EQUATION: can be placed in EB loop, but it makes it a little slower.
@@ -510,18 +498,17 @@ def runRichards(self, meteo, groundwater, currTimeStep):
             #Added for 3H
             #T0[-1, :]=np.nanmean(Ts[i_last:i,:], axis=0) #Give the skin temperature as input for upper layer.
             T0[-1, :]=Ts[i,:]
-            T0=T0.flatten() #Input data odeint has to be flattened.
-            T1 = odeint(heatFun3,T0,t,args=(q, z[:,nanindexUpp==False], cw, cs, theta, theta_soil[:, nanindexUpp==False], l_sat[:,nanindexUpp==False], l_dry[:,nanindexUpp==False], n1, dt), mxstep=1000)
+            T0=T0.flatten(order='F') #Input data odeint has to be flattened.
+            T1 = odeint(heatFun3,T0,t,args=(q, z[:,nanindexUpp==False], cw, cs, theta, theta_soil[:, nanindexUpp==False], l_sat[:,nanindexUpp==False], l_dry[:,nanindexUpp==False], n1, dt),  mxstep=10000) #ml=1, mu=2,
             #T1 = odeint(heatFun4,T0,t,args=(q, z[:,nanindexUpp==False], cw, cs, theta, theta_soil[:, nanindexUpp==False], l_sat[:,nanindexUpp==False], l_dry[:,nanindexUpp==False], n1, dt, Ts[i_last:i,:].mean(axis=0)), mxstep=1000)
-            T1=T1[-1,:].reshape(n1)
+            T1=T1[-1,:].reshape(n1,order='F')
             T0=T1
             T_avg=np.dstack((T_avg, T1))
             
             #T_avg=np.dstack((T_avg, T0))
             
             theta=np.insert(theta, nanindex, np.nan, axis=1)
-            
-
+        
             #check for oversaturation:
             #New check:
             oversaturated=theta>thetaS
@@ -530,9 +517,6 @@ def runRichards(self, meteo, groundwater, currTimeStep):
             self.storTotRich=(theta-thetaR)*dz
             excess[oversaturated]+=watercontent[oversaturated]-self.storTotRich[oversaturated]
 
-
-            
-            
             #New input for the next loop.
             theta_run=theta[:, nanindexUpp==False]
     
@@ -543,8 +527,7 @@ def runRichards(self, meteo, groundwater, currTimeStep):
     tempDeficit_6PM=Ts[-3,:]-Tair_3H[-3,:]
     
     T1=np.insert(T1, nanindex, np.nan, axis=1)
-    T_avg=np.insert(T_avg, nanindex, np.nan, axis=1)
-     
+    T_avg=np.insert(T_avg, nanindex, np.nan, axis=1) 
     
     '''
     WB CHECK
@@ -592,7 +575,6 @@ def runRichards(self, meteo, groundwater, currTimeStep):
     percLow=-(storUpp_numpy[nanindexUpp==False]+storLow_numpy[nanindexUpp==False]-storUpp_new[nanindexUpp==False]-storLow_new[nanindexUpp==False]-qTop[nanindexUpp==False]-ETpm-interflow[nanindexUpp==False]-satexcess[nanindexUpp==False])
     percLow=np.insert(percLow, nanindex, np.nan)
     
-    
     #Translate the new temperature to the two layer PCR_GlobWB storage
     #SoilTemp=np.array([np.dot(self.layerfractions[:,:,i], T1[:,i]) for i in range(self.nCells)]).T #Take the average over all layers in specific fractions for the temperature in both cells.
     T_avg=np.nanmean(T_avg,axis=2)
@@ -600,7 +582,6 @@ def runRichards(self, meteo, groundwater, currTimeStep):
     SoilTempUpp=SoilTemp[1,:]
     SoilTempLow=SoilTemp[0,:]
 
-     
     #Take the total daily energy flux.
     Rn=np.sum(Rn, axis=0)
     Sn=np.sum(Sn, axis=0)
@@ -749,9 +730,6 @@ def runRichards(self, meteo, groundwater, currTimeStep):
     logger.info(msg)    
                 
     return self
-
-    
-    
     
 #ADDED FOR MULTIPROCESSING: START
 def solve(cell_args):
@@ -759,19 +737,18 @@ def solve(cell_args):
     Works only for 2 layers system
     '''
     psi2, t_cell, p_cell, qTop_cell, qBot_cell, psiTop_cell, psiBot_cell, z_cell, T0_cell, n_cell = cell_args
-    return odeint(RichardsModel_dz2, psi2.flatten(), t_cell, args=(n_cell, p_cell, qTop_cell, qBot_cell, psiTop_cell, psiBot_cell, z_cell, T0_cell), mxstep=3500)
+    return odeint(RichardsModel_dz2, psi2.flatten(), t_cell, args=(n_cell, p_cell, qTop_cell, qBot_cell, psiTop_cell, psiBot_cell, z_cell, T0_cell), mxstep=10000)
 #ADDED FOR MULTIPROCESSING: STOP                
-
 
 def RichardsModel_dz2(psi,t,n,p,qTop,qBot,psiTop,psiBot, z, T):
  
-    psi = psi.reshape(n)
+    psi = psi.reshape(n,order='F')
     zMid = np.hstack(z[:-1, :] + (z[1::,:]-z[:-1,:])/2).reshape(n) #Compute midpoint of each cell
     dz = np.abs(np.hstack([zMid[0,:]-z[0,:], (zMid[1::,:]-zMid[:-1,:]).flatten(), z[-1,:]-zMid[-1,:]])).reshape((n[0]+1,n[1])) #Compute distance between midpoint (location of fluxes)
     
-    
+    Se = np.where(psi>=0.,1.,(1+abs(psi*p['alpha'])**p['n'])**(-p['m']))
     # Basic properties:
-    C=CFun(psi,p)
+    C=CFun(psi,p,Se)
 
     # initialize vectors:
     q=np.zeros((n[0]+1, n[1]))
@@ -779,54 +756,51 @@ def RichardsModel_dz2(psi,t,n,p,qTop,qBot,psiTop,psiBot, z, T):
     # Upper boundary
     if np.isnan(qTop).any():
         flooded=np.isnan(qTop)
-        KTop=KFun1(np.zeros(np.sum(flooded))+psiTop[flooded],p[n[0]-1, flooded], T[n[0]-1, flooded])
+        KTop=KFun1(np.zeros(np.sum(flooded))+psiTop[flooded],slice_soil_chars(p, np.s_[n[0]-1, flooded]), T[n[0]-1, flooded])
         q[n[0],flooded]=-KTop*((psiTop[flooded]-psi[n[0]-1,flooded])/(dz[-1,flooded]*2)+1)
         q[n[0],np.isfinite(qTop)]=qTop[np.isfinite(qTop)]
     else:
         q[n[0],:]=qTop
+
+    # Internal nodes
+    i=np.arange(0,n[0]-1)
+    Knodes=KFun1(psi,p,T,Se)
+    Kmid=(Knodes[i+1,:]+Knodes[i,:])/2.0
+    j=np.arange(1,n[0])
+    
+    q[j]=-Kmid*((psi[i+1,:]-psi[i,:])/dz[j,:]+1.0)
 
     # Lower boundary
     if np.array([qBot==None]).all():
         #if psiBot is None:
         if np.array([psiBot==None]).all():
             # Free drainage
-            KBot=KFun1(np.zeros(n[1])+psi[0,:],p[0], T[0])
-            q[0,:]=-KBot
+            q[0,:]=-Knodes[0,:] #reusing the above since it's the same
         else:
             # Type 1 boundary
-            KBot=KFun1(np.zeros(1)+psiBot,p[0], T[0])
+            KBot=KFun1(np.zeros(1)+psiBot,slice_soil_chars(p, 0), T[0])
             q[0,:]=-KBot*((psi[0]-psiBot)/(dz[0,:]*2)+1.0)
     else:
         # Type 2 boundary
         q[0,]=qBot
-
-    # Internal nodes
-    i=np.arange(0,n[0]-1)
-    Knodes=KFun1(psi,p, T)
-    Kmid=(Knodes[i+1,:]+Knodes[i,:])/2.0
-    j=np.arange(1,n[0])
-    
-    q[j]=-Kmid*((psi[i+1,:]-psi[i,:])/dz[j,:]+1.0)
 
     # Continuity
     i=np.arange(0,n[0])
     
     #ADDED FOR PERCOLATION
     dz1=z[1:,:]-z[:-1,:] #For psi the thickness of entire layer is needed!
-    dpsidt=((-(q[i+1,:]-q[i,:])/dz1[i,:])/C).flatten().astype(float)
+    dpsidt=((-(q[i+1,:]-q[i,:])/dz1[i,:])/C).flatten(order='F').astype(float)
     
     return dpsidt
 
-
 def heatFun3(T, t, q, z, Cw, Cs, thetaW, thetaS, l_sat, l_dry, n, dt):
-    T = T.reshape(n)
+    T = T.reshape(n,order='F')
     l=ThermalConduct(thetaW[1:-1,:], thetaS[1:-1,:], l_sat[1:-1,:], l_dry[1:-1,:], T[1:-1,:])
     l*=dt*3600
     heat_cap=heatcapacity1(thetaW[1:-1,:], thetaS[1:-1,:], T[1:-1,:])
 
     zMid = np.hstack(z[:-1, :] + (z[1::,:]-z[:-1,:])/2).reshape(n) #Compute midpoint of each cell
     dz = np.abs(np.hstack([zMid[0,:]-z[0,:], (zMid[1::,:]-zMid[:-1,:]).flatten(), z[-1,:]-zMid[-1,:]])).reshape((n[0]+1,n[1])) #Compute distance between midpoint (location of fluxes)
-    
     
     Ew = (T)*Cw*thetaW
     Es = (T)*Cs*thetaS
@@ -838,10 +812,8 @@ def heatFun3(T, t, q, z, Cw, Cs, thetaW, thetaS, l_sat, l_dry, n, dt):
     
     conduc = deltaT/(dz[i-1,:]*dz[i,:]) *l/heat_cap #Conduction
     convec = deltaE * -q[i,:]/heat_cap #Convection
-    dTdt = np.vstack([conduc-convec,np.zeros(n[1])]).flatten()
-    dTdt = np.hstack([dTdt[:n[1]], dTdt]) #Add this give the lower layer the same derivative as the layer above it!
-    return dTdt
-
+    dTdt = np.vstack([(conduc-convec)[0:1], conduc-convec, np.zeros(n[1])])
+    return dTdt.flatten(order='F')
 
 def fluxModel2(psi,n,p,qTop,qBot,psiTop,psiBot, z, T):
     psi = psi.reshape(n)
@@ -855,7 +827,7 @@ def fluxModel2(psi,n,p,qTop,qBot,psiTop,psiBot, z, T):
     # Upper boundary
     if np.isnan(qTop).any():
         flooded=np.isnan(qTop)
-        KTop=KFun1(np.zeros(np.sum(flooded))+psiTop[flooded],p[n[0]-1, flooded], T[n[0]-1, flooded])
+        KTop=KFun1(np.zeros(np.sum(flooded))+psiTop[flooded],slice_soil_chars(p, np.s_[n[0]-1, flooded]), T[n[0]-1, flooded])
         q[n[0],flooded]=-KTop*((psiTop[flooded]-psi[n[0]-1,flooded])/(dz[-1,flooded]*2)+1)
         q[n[0],np.isfinite(qTop)]=qTop[np.isfinite(qTop)]
     else:
@@ -865,11 +837,11 @@ def fluxModel2(psi,n,p,qTop,qBot,psiTop,psiBot, z, T):
     if np.array([qBot==None]).all():
         if np.array([psiBot==None]).all():
             # Free drainage
-            KBot=KFun1(np.zeros(n[1])+psi[0,:],p[0], T[0])
+            KBot=KFun1(np.zeros(n[1])+psi[0,:],slice_soil_chars(p, 0), T[0])
             q[0,:]=-KBot
         else:
             # Type 1 boundary
-            KBot=KFun1(np.zeros(1)+psiBot,p[0], T[0])
+            KBot=KFun1(np.zeros(1)+psiBot,slice_soil_chars(p, 0), T[0])
             q[0,:]=-KBot*((psi[0]-psiBot)/(dz[0,:]*2)+1.0)
     else:
         # Type 2 boundary
@@ -883,96 +855,77 @@ def fluxModel2(psi,n,p,qTop,qBot,psiTop,psiBot, z, T):
     q[j]=-Kmid*((psi[i+1,:]-psi[i,:])/dz[j,:]+1.0)
     return q
 
-
 #CHANGED FOR FIXING RICHARDS
 def thetaFun(psi,pars):
     '''
     Formula 3 from Van Genuchten 1980.
     Returns theta
     '''
-    constant=0
-    if psi>=0.:
-        Se=1.
-        constant=CFun(psi, pars)*psi #To include oversaturation.
-    else:
-        Se=(1+abs(psi*pars['alpha'])**pars['n'])**(-pars['m'])
-    return pars['thetaR']+(pars['thetaS']-pars['thetaR'])*Se+constant
- 
-thetaFun=np.vectorize(thetaFun, otypes=[float])
+    # if psi is under 0.
+    Se_low_psi = (1+abs(psi*pars['alpha'])**pars['n'])**(-pars['m'])
+    # if psi is above 0.
+    const_hi_psi=CFun(psi, pars)*psi #To include oversaturation.
 
+    #theta as array
+    theta = np.where(psi>=0.,
+             pars['thetaR']+(pars['thetaS']-pars['thetaR'])*1.+const_hi_psi, #To include oversaturation.
+             pars['thetaR']+(pars['thetaS']-pars['thetaR'])*Se_low_psi+0.)
+    return theta
 
 def inv_thetaFun(theta,pars):
     '''
     Comput psi from theta. Inverse thetaFun
     '''
-    if np.isnan(theta):
-        return np.nan
-    if theta<=pars['thetaR']:
-        theta=pars['thetaR']+1e-8 #To make sure it does not become imaginary
+    theta=np.maximum(theta, pars['thetaR'] + 1e-8) #To make sure it does not become imaginary
     Se=(theta-pars['thetaR'])/(pars['thetaS']-pars['thetaR'])
-    if Se>=1:
-        psi=0
-    else:
-        psi=-1*((Se**(-1/pars['m'])-1)**(1/pars['n'])/pars['alpha'])
+
+    psi = np.where(Se>=1,0,-1*((Se**(-1/pars['m'])-1)**(1/pars['n'])/pars['alpha']))
     return psi
-
-inv_thetaFun=np.vectorize(inv_thetaFun, otypes=[float]) #otypes=[np.ndarray])
     
-
-def CFun(psi,pars):
+def CFun(psi,pars,Se=None):
     '''
     How much psi change as theta changes. Van Genuchten.
     '''
-    if psi>=0.:
-        Se=1.
-    else:
-        Se=(1+abs(psi*pars['alpha'])**pars['n'])**(-pars['m'])
+    if Se is None:
+        Se = np.where(psi>=0.,1.,(1+abs(psi*pars['alpha'])**pars['n'])**(-pars['m']))
     dSedh=pars['alpha']*pars['m']/(1-pars['m'])*Se**(1/pars['m'])*(1-Se**(1/pars['m']))**pars['m']
     return Se*pars['Ss']+(pars['thetaS']-pars['thetaR'])*dSedh
 
-CFun = np.vectorize(CFun, otypes=[float])
-
-def KFun1(psi,pars,T):
+def KFun1(psi,pars,T,Se=None):
     '''
     Unsaturated Hydraulic Conductivity.
     '''
-    if T<=273.15:
-        return 0 #No flow if it freezes!
-    if psi>=0.:
-        Se=1.
-    else:
-        Se=(1+abs(psi*pars['alpha'])**pars['n'])**(-pars['m'])
-    return pars['Ks']*Se**pars['neta']*(1-(1-Se**(1/pars['m']))**pars['m'])**2
-  
-KFun1 = np.vectorize(KFun1, otypes=[float])
+    if Se is None:
+        Se = np.where(psi>=0.,1.,(1+abs(psi*pars['alpha'])**pars['n'])**(-pars['m']))
+    Ks_temp = np.where(T<=273.15,0.,pars['Ks'])
+    if not Ks_temp.any():
+        return Ks_temp #No flow if it freezes!
+    return Ks_temp*Se**pars['neta']*(1-(1-Se**(1/pars['m']))**pars['m'])**2
 
 def heatcapacity1(theta,thetaS, T):
     rho_a=1.2 #air density kg/m^3
     cp=1012 #[J/kg/K] Specific heat of air 
     rho_s=1600 #[kg/m^3] density for dry sand, Python Handbook
     cs=800 #[J/kg/K] specific heat for dry sand, Python Handbook
-    if T<=273.15: #Include freezing!
-        ci=2027 #[J/kg/K]Specifici heat ice; source: https://www.engineeringtoolbox.com/ice-thermal-properties-d_576.html
-        rho_i=927#[kg/m^2] density ice
-        return ci*rho_i*theta+cp*rho_a*(thetaS-theta)+cs*rho_s*(1-thetaS)
+
+    # for if frozen
+    ci=2027 #[J/kg/K]Specifici heat ice; source: https://www.engineeringtoolbox.com/ice-thermal-properties-d_576.html
+    rho_i=927#[kg/m^2] density ice
+
+    #for if not frozen
     cw=4186 #[J/kg/K] Specific heat water
     rho_w=1000 #[kg/m^-3]
-    return cw*rho_w*theta+cp*rho_a*(thetaS-theta)+cs*rho_s*(1-thetaS)
 
-heatcapacity1=np.vectorize(heatcapacity1, otypes=[float])
+    hc1=np.where(T<=273.15,ci*rho_i*theta+cp*rho_a*(thetaS-theta)+cs*rho_s*(1-thetaS),cw*rho_w*theta+cp*rho_a*(thetaS-theta)+cs*rho_s*(1-thetaS)) 
+    return hc1
 
 def ThermalConduct(theta_top, thetaS, l_sat, l_dry, T):
     '''
     Based on Jules model, simple linear.
     '''
-    if T<=273.15: #Include freezing!
-        l_ice=2.25 #[W/m/K]
-        return (l_ice-l_dry)*(theta_top/thetaS)+l_dry
-    Ks=(l_sat-l_dry)*(theta_top/thetaS)+l_dry
+    l_ice=2.25 #[W/m/K] #Include freezing!
+    Ks=np.where(T<=273.15,(l_ice-l_dry)*(theta_top/thetaS)+l_dry,(l_sat-l_dry)*(theta_top/thetaS)+l_dry)
     return Ks
-
-ThermalConduct=np.vectorize(ThermalConduct, otypes=[float])
-
 
 #EB FUNCTIONS
 def Gflux(Ts, T_soil, timeunit, dz, Ks):
@@ -981,7 +934,6 @@ def Gflux(Ts, T_soil, timeunit, dz, Ks):
     '''
     G=Ks*(Ts-T_soil)/dz*timeunit
     return G
-
 
 def longWave_out2(Ts, Tair, RH, cloudfraction, timeunit):
     '''
@@ -1000,13 +952,11 @@ def longWave_out2(Ts, Tair, RH, cloudfraction, timeunit):
     
     return -Ln
 
-
 def computeH(Tair, Ts, ra, rho_a, cp, timeunit):
     rho_a=1.2 #air density kg/m^3
     cp=1012 #[J/kg/K] Specific heat of air 
     H=-rho_a*cp*(Tair-Ts)/(ra)*timeunit
     return H
-
 
 def ComputeRH(vaporPressure,Tair):
     '''

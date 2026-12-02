@@ -2,7 +2,7 @@ import datetime
 import logging
 import numpy as np
 
-from pcrglobwb import richards as ri
+from pcrglobwb import richards_refactor as ri
 
 import pcraster as pcr
 
@@ -39,12 +39,24 @@ class LandCover(object):
         if "includeRichards" in list(iniItems.landSurfaceOptions.keys()):
             self.includeRichards = iniItems.landSurfaceOptions["includeRichards"] == "True"
         if self.includeRichards:
+            self.richardsImplementation = str(iniItems.landSurfaceOptions["richardsImplementation"])
             self.layerFactorRichards = int(iniItems.landSurfaceOptions["layerFactorRichards"])
             self.layerBoundariesRichards = iniItems.landSurfaceOptions["layerBoundariesRichards"]
             self.layerBoundariesRichards = self.layerBoundariesRichards.replace("[", "").replace("]", "")
             self.layerBoundariesRichards = np.array([float(v) for v in self.layerBoundariesRichards.split(",")])
             self.numberOfCoresRichards = int(iniItems.landSurfaceOptions["numberOfCoresRichards"])
             self.timestepRichards = int(iniItems.landSurfaceOptions["timestepRichards"])
+            self.tstepsRichards = int(iniItems.landSurfaceOptions["tstepsRichards"])
+
+            #energy balance params - Richards
+            self.dTShortRichards = int(iniItems.landSurfaceOptions["dTShortRichards"])
+            self.SWFractionsRichards = iniItems.landSurfaceOptions["SWFractionsRichards"]
+            self.SWFractionsRichards = self.SWFractionsRichards.replace("[", "").replace("]", "")
+            self.SWFractionsRichards = np.array([[float(v) for v in self.SWFractionsRichards.split(",")]]).T
+            self.TairRichards = iniItems.landSurfaceOptions["TairRichards"]
+            self.TairRichards = self.TairRichards.replace("[", "").replace("]", "")
+            self.TairRichards = np.array([[float(v) for v in self.TairRichards.split(",")]])
+
 
             for var in ["vanGenuchtenAlpha", "vanGenuchtenN",
                         "vanGenuchtenNeta", "vanGenuchtenSsat"]:
@@ -2470,7 +2482,7 @@ class LandCover(object):
         if self.numberOfLayers == 2:
 
             if self.includeRichards:
-                ri.runRichards(self, meteo, groundwater, currTimeStep)
+                ri.runRichards(self, meteo, groundwater)
             else:
                 # update storLow: + percUpp + capRiseLow - percLow - interflow - actTranspiLow - capRiseUpp;
                 # Rens: S2_L[TYPE]= max(0,S2_L[TYPE]+P1_L[TYPE]+CR2_L[TYPE]-(P2_L[TYPE]+Q2_L[TYPE]+CR1_L[TYPE]+T_a2[TYPE]))
