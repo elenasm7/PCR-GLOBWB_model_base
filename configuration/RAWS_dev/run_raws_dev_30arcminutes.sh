@@ -10,27 +10,27 @@ REPO_ROOT="$(cd "$CONFIG_DIR/../.." && pwd)"
 DATA_CATALOGUE_DIR=/scratch/depfg/7006713/temp/quick_commit/RAWS/RAWS_data_catalogue/CATALOGUE/TEST_CASES/
 DATA_DIR="${REPO_ROOT}/../data"
 
-START_DATE=2000-01-01
-END_DATE=2000-01-07
+START_DATE=2022-01-01
+END_DATE=2022-02-10
 
-INPUT_DIR="$DATA_DIR/CATALOGUE/TEST_CASES/tugela"
-CLONE_MAP="clone_maps/tugela_30arcminutes"
+INPUT_DIR="$DATA_DIR/CATALOGUE/TEST_CASES/rhine"
+CLONE_MAP="clone_maps/rhine_30arcminutes"
 
 # ---------------------------------------------------------------------------
 # get data
 # ---------------------------------------------------------------------------
-mkdir -p "$DATA_DIR/CATALOGUE"
+# mkdir -p "$DATA_DIR/CATALOGUE"
 
-pixi run --manifest-path "$REPO_ROOT/pixi.toml" \
-    rsync -avh --delete --partial --info=progress2 \
-    "eejit:${DATA_CATALOGUE_DIR%/}" "$DATA_DIR/CATALOGUE"
+# pixi run --manifest-path "$REPO_ROOT/pixi.toml" \
+#     rsync -avh --delete --partial --info=progress2 \
+#     "eejit:${DATA_CATALOGUE_DIR%/}" "$DATA_DIR/CATALOGUE"
 
 # ---------------------------------------------------------------------------
 # PCR-GLOBWB on its own (no QUAlloc inputs exist at 30 arcminutes)
 # ---------------------------------------------------------------------------
 pixi run --manifest-path "$REPO_ROOT/pixi.toml" pcrglobwb-run-with-arguments \
     "$REPO_ROOT/configuration/run_with_args/pcrglobwb/pcrglobwb_30arcminutes.ini" \
-    -mod "$DATA_DIR/output/30arcminutes/pcrglobwb" \
+    -mod "$DATA_DIR/output/30arcminutes/pcrglobwb_richards_multilayer_test_refactor" \
     -mid "$INPUT_DIR" \
     -clonemap "$CLONE_MAP" \
     -sd "$START_DATE" \
